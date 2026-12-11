@@ -1,0 +1,38 @@
+"""Plan de rencontre (B-plane) et projection des covariances.
+
+Hypothèses (Foster & Estes 1992, Akella & Alfriend 2000) :
+- rencontre courte : mouvement relatif rectiligne autour du TCA ;
+- erreurs de position gaussiennes, décorrélées entre les deux objets ;
+- incertitude sur la vitesse négligée.
+"""
+import numpy as np
+
+
+def encounter_frame(r1, v1, r2, v2):
+    """Matrice 3x3 dont les lignes sont les axes (x, y, z) du repère de rencontre.
+
+    z : direction de la vitesse relative ;
+    x : direction de la distance de manque (composante de r_rel normale à z) ;
+    y : complète le trièdre direct (y = z ^ x).
+    Le plan de rencontre est le plan (x, y), perpendiculaire à la vitesse relative.
+    """
+    r_rel = np.asarray(r2, float) - np.asarray(r1, float)
+    v_rel = np.asarray(v2, float) - np.asarray(v1, float)
+
+    z = v_rel / np.linalg.norm(v_rel)
+    r_perp = r_rel - np.dot(r_rel, z) * z        # on retire la composante le long de v_rel
+    x = r_perp / np.linalg.norm(r_perp)
+    y = np.cross(z, x)
+    return np.vstack([x, y, z])
+
+
+def project_to_encounter_plane(r1, v1, C1, r2, v2, C2):
+    """Distance de manque 2D et covariance combinée 2x2 dans le plan de rencontre."""
+    R = encounter_frame(r1, v1, r2, v2)
+    P = R[:2, :]                                  # projection 3D -> plan (x, y)
+
+    r_rel = np.asarray(r2, float) - np.asarray(r1, float)
+    miss_2d = P @ r_rel                           # vaut (d, 0) par construction
+    C_comb = np.asarray(C1, float) + np.asarray(C2, float)
+    C_2d = P @ C_comb @ P.T
+    return miss_2d, C_2d
