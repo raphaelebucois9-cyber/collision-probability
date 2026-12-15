@@ -10,6 +10,7 @@ import numpy as np
 from scipy.integrate import dblquad
 
 from pc.encounter import project_to_encounter_plane
+from pc.propagation import propagate, propagate_covariance, state_transition_matrix
 
 
 def gaussian_pdf_2d(x, y, mean, cov):
@@ -37,3 +38,22 @@ def pc_foster(r1, v1, C1, r2, v2, C2, hard_body_radius):
     """Pc à partir des états (position, vitesse) et covariances 3x3 au TCA."""
     miss_2d, cov_2d = project_to_encounter_plane(r1, v1, C1, r2, v2, C2)
     return pc_foster_2d(miss_2d, cov_2d, hard_body_radius)
+
+
+def pc_foster_linearized(x1, P1, x2, P2, duration, hard_body_radius, dt=10.0, use_j2=True):
+    """Chaîne classique : propagation LINÉAIRE de la covariance (Phi), puis Foster.
+
+    x1, x2   : états estimés à t0, (6,)
+    P1, P2   : covariances d'état à t0, (6, 6)
+    duration : temps entre t0 et le TCA nominal (s)
+    Hypothèse implicite : l'incertitude reste gaussienne (ellipse) au TCA.
+    """
+    # états nominaux au TCA (vraie dynamique), (6,)
+    x1_tca = propagate(x1, duration, dt, use_j2)
+    x2_tca = propagate(x2, duration, dt, use_j2)
+    # covariances au TCA : P_TCA = Phi P0 Phi^T, (6, 6)
+    P1_tca = propagate_covariance(P1, state_transition_matrix(x1, duration, dt, use_j2))
+    P2_tca = propagate_covariance(P2, state_transition_matrix(x2, duration, dt, use_j2))
+    # Foster utilise positions (3,), vitesses (3,) et le bloc position de la covariance (3, 3)
+    return pc_foster(x1_tca[:3], x1_tca[3:], P1_tca[:3, :3],
+                     x2_tca[:3], x2_tca[3:], P2_tca[:3, :3], hard_body_radius)

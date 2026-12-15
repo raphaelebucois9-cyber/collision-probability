@@ -1,6 +1,5 @@
 import numpy as np
-from pc.propagation import MU, propagate
-
+from pc.propagation import MU, propagate, propagate_covariance, state_transition_matrix
 
 def circular_orbit_state(radius):
     """État (6,) d'une orbite circulaire équatoriale de rayon donné (m)."""

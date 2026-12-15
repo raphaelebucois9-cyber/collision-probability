@@ -12,6 +12,7 @@ Trois niveaux de modèle, du plus simple au plus complet :
 Dans les deux derniers, le mouvement relatif reste rectiligne.
 """
 import numpy as np
+from pc.propagation import propagate, rk4_step   # propagation non linéaire de chaque tirage
 
 
 def _estimate(hits, n):
@@ -113,4 +114,57 @@ def pc_montecarlo_6d(r1, v1, P1, r2, v2, P2, hard_body_radius,
 
     miss = _miss_distance(r_rel, v_rel)              # distance minimale de chaque tirage, (n,)
     hits = np.count_nonzero(miss <= hard_body_radius)
+    return _estimate(hits, n)
+
+# Traitement du cas où le les incertitudes ne sont pas gaussiennes
+def _segment_min_distance(p0, p1):
+    """Distance minimale entre l'origine (l'objet 1) et le segment [p0, p1], pour chaque tirage.
+
+    p0, p1 : positions relatives au début et à la fin d'un petit pas, (n, 3)
+    retour : distance minimale sur le segment, (n,)
+    """
+    d = p1 - p0                                   # déplacement relatif pendant le pas, (n, 3)
+    dd = np.sum(d * d, axis=1)                    # |d|², (n,)
+    # point du segment p0 + s·d le plus proche de l'origine : s = -(p0·d)/|d|²
+    # (si d = 0, on évite la division par 0 et on prend s = 0)
+    s = np.where(dd > 0, -np.sum(p0 * d, axis=1) / np.where(dd > 0, dd, 1.0), 0.0)   # (n,)
+    s = np.clip(s, 0.0, 1.0)                      # on reste SUR le segment : 0 = début, 1 = fin, (n,)
+    closest = p0 + d * s[:, None]                 # point le plus proche, (n, 3) ; s[:, None] est (n, 1)
+    return np.linalg.norm(closest, axis=1)        # (n,)
+
+
+def pc_montecarlo_propagated(x1, P1, x2, P2, duration, hard_body_radius, window,
+                             n=100_000, seed=None, dt=10.0, dt_fine=0.5, use_j2=True):
+    """Monte Carlo avec propagation NON LINÉAIRE de chaque tirage depuis t0.
+
+    x1, x2   : états estimés à t0, (6,) [m, m/s]
+    P1, P2   : covariances d'état à t0, (6, 6)
+    duration : temps entre t0 et le TCA nominal (s)
+    window   : demi-largeur de la fenêtre de recherche autour du TCA (s)
+    dt       : pas RK4 jusqu'au début de la fenêtre (s)
+    dt_fine  : pas RK4 dans la fenêtre (s)
+    retour   : (Pc, erreur standard)
+    """
+    rng = np.random.default_rng(seed)
+    s1 = rng.multivariate_normal(x1, P1, size=n)          # n états possibles de l'objet 1 à t0, (n, 6)
+    s2 = rng.multivariate_normal(x2, P2, size=n)          # n états possibles de l'objet 2 à t0, (n, 6)
+
+    # 1) propagation de tous les tirages jusqu'au début de la fenêtre (TCA - window)
+    s1 = propagate(s1, duration - window, dt, use_j2)     # (n, 6)
+    s2 = propagate(s2, duration - window, dt, use_j2)     # (n, 6)
+
+    # 2) traversée de la fenêtre [TCA - window, TCA + window] à petits pas
+    rel_prev = s2[:, :3] - s1[:, :3]                      # position relative au début, (n, 3)
+    min_dist = np.linalg.norm(rel_prev, axis=1)           # plus petite distance vue jusqu'ici, (n,)
+    n_steps = int(np.ceil(2 * window / dt_fine))          # nombre de petits pas
+    h = 2 * window / n_steps                              # pas exact pour tomber pile sur TCA + window
+    for _ in range(n_steps):
+        s1 = rk4_step(s1, h, use_j2)                      # (n, 6)
+        s2 = rk4_step(s2, h, use_j2)                      # (n, 6)
+        rel = s2[:, :3] - s1[:, :3]                       # position relative à la fin du pas, (n, 3)
+        min_dist = np.minimum(min_dist, _segment_min_distance(rel_prev, rel))   # (n,)
+        rel_prev = rel
+
+    # 3) comptage : collision si la distance minimale passe sous le rayon combiné
+    hits = np.count_nonzero(min_dist <= hard_body_radius)
     return _estimate(hits, n)
