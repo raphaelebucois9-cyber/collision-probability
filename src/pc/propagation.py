@@ -73,3 +73,45 @@ def propagate(states, duration, dt, use_j2=True):
     for _ in range(n_steps):
         s = rk4_step(s, h, use_j2)
     return s[0] if single else s
+
+#Propagation de l'erreur de position et de vitesse
+def state_transition_matrix(state, duration, dt, use_j2=True,
+                            eps_pos=1.0, eps_vel=1e-3):
+    """Matrice de transition d'état Phi (6, 6), par différences finies centrées.
+
+    Phi = d x(t) / d x(t0) : elle dit comment une petite erreur sur l'état de
+    départ se transforme au bout de `duration` secondes (dynamique linéarisée
+    autour de la trajectoire nominale).
+
+    state    : état de départ x0, vecteur (6,)
+    duration : durée de propagation (s)
+    dt       : pas de l'intégrateur RK4 (s)
+    eps_pos  : perturbation appliquée aux 3 positions (m)
+    eps_vel  : perturbation appliquée aux 3 vitesses (m/s)
+    retour   : matrice Phi, (6, 6)
+    """
+    state = np.asarray(state, float)                             # (6,)
+    eps = np.array([eps_pos] * 3 + [eps_vel] * 3)                # perturbation de chaque composante, (6,)
+
+    # E[j] est le vecteur de perturbation de la composante j (0 partout sauf en j)
+    E = np.diag(eps)                                             # (6, 6) : ligne j = eps_j * e_j
+
+    # 12 états de départ : 6 perturbés vers le haut, puis 6 perturbés vers le bas
+    start = np.vstack([state + E, state - E])                    # (12, 6)
+
+    # on propage les 12 états en une seule fois
+    end = propagate(start, duration, dt, use_j2)                 # (12, 6)
+
+    # différence centrée : ligne j de diff = (x_final(+eps_j) - x_final(-eps_j)) / (2 eps_j)
+    diff = (end[:6] - end[6:]) / (2.0 * eps[:, None])            # (6, 6), ligne j = colonne j de Phi
+    return diff.T                                                # on transpose : colonne j = effet de la composante j
+
+
+def propagate_covariance(P0, phi):
+    """Covariance propagée linéairement : P(t) = Phi P0 Phi^T.
+
+    P0  : covariance d'état à t0, (6, 6)
+    phi : matrice de transition d'état, (6, 6)
+    retour : covariance à l'instant t, (6, 6)
+    """
+    return phi @ P0 @ phi.T
