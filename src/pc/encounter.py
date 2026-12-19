@@ -20,10 +20,25 @@ def encounter_frame(r1, v1, r2, v2):
     v_rel = np.asarray(v2, float) - np.asarray(v1, float)
 
     z = v_rel / np.linalg.norm(v_rel)
-    r_perp = r_rel - np.dot(r_rel, z) * z        # on retire la composante le long de v_rel
+    r_perp = r_rel - np.dot(r_rel, z) * z        # on retire la composante le long de v_rel, (3,)
+    if np.linalg.norm(r_perp) < 1e-6:            # distance de manque nulle : direction x indéfinie
+        # on prend n'importe quel vecteur perpendiculaire à z (la Pc ne dépend pas de ce choix)
+        ref = np.array([1.0, 0.0, 0.0]) if abs(z[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+        r_perp = ref - np.dot(ref, z) * z
     x = r_perp / np.linalg.norm(r_perp)
     y = np.cross(z, x)
     return np.vstack([x, y, z])
+
+def time_to_closest_approach(r1, v1, r2, v2):
+    """Temps (s) jusqu'à la plus proche approche, en mouvement relatif rectiligne.
+
+    On annule la dérivée de |r_rel + v_rel t|^2 : t* = -(r_rel . v_rel) / |v_rel|^2.
+    t* > 0 : les objets se rapprochent encore ; t* < 0 : le minimum est déjà passé.
+    r1, v1, r2, v2 : positions et vitesses des deux objets au même instant, (3,) chacune.
+    """
+    r_rel = np.asarray(r2, float) - np.asarray(r1, float)    # (3,)
+    v_rel = np.asarray(v2, float) - np.asarray(v1, float)    # (3,)
+    return -np.dot(r_rel, v_rel) / np.dot(v_rel, v_rel)  #t* = -(r_rel . v_rel) / |v_rel|^2.
 
 
 def project_to_encounter_plane(r1, v1, C1, r2, v2, C2):

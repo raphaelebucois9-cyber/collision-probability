@@ -13,7 +13,7 @@ Au moment du plus grand rapprochement (TCA), on connaît pour chaque objet sa po
 ### Hypothèses
 
 - Rencontre courte : le mouvement relatif est rectiligne autour du TCA.
-- Les erreurs de position sont gaussiennes et décorrélées entre les deux objets.
+- Les erreurs de position sont gaussiennes et décorrélées entre les deux objets (la forme gaussienne après propagation est testée dans la section « Incertitude propagée dans le temps »).
 - L'incertitude sur les vitesses est négligée (hypothèse relâchée dans la section « Incertitude sur les vitesses »).
 - Les deux objets sont assimilés à des sphères (rayon combiné R).
 
@@ -67,6 +67,47 @@ Ce qui compte est le rapport σv / v_rel. Quand il n'est plus petit, la directio
 
 **Limites** : le mouvement reste rectiligne. À faible vitesse relative, la rencontre est longue et la courbure de l'orbite compte aussi ; ce point sera traité par propagation des orbites. Les valeurs réalistes de σv dépendent de la détermination d'orbite.
 
+## Incertitude propagée dans le temps
+
+En opérationnel, l'état et la covariance d'un objet sont connus à la date de la détermination d'orbite t0, puis propagés jusqu'au TCA. La chaîne classique propage la covariance **linéairement** avec la matrice de transition d'état Φ (P_TCA = Φ P₀ Φᵀ), puis applique Foster : l'incertitude reste une ellipse gaussienne. En réalité, la dynamique est non linéaire.
+
+Pour le vérifier, un **Monte Carlo propagé** tire n états possibles de chaque objet à t0, propage chacun avec la vraie dynamique (gravité + J2, Runge-Kutta 4), puis cherche la distance minimale de chaque tirage autour du TCA. Aucune hypothèse gaussienne n'est faite au TCA. Les scénarios sont construits à partir de la rencontre voulue : les états sont fixés au TCA puis remontés dans le temps pour obtenir les états à t0.
+
+Orbite circulaire à 7000 km, écarts-types à t0 : 100 m en position et 1 m/s en vitesse par axe.
+
+![Nuage banane contre ellipse](figures/banana.png)
+
+Après 48 h, le vrai nuage s'étale sur environ ±1500 km le long de l'orbite et suit sa courbure (« banane »), alors que la propagation linéaire donne une ellipse droite.
+
+On compare ensuite Pc (Monte Carlo propagé) à Pc (Φ + Foster), avec R = 1000 m (rayon volontairement grand pour compter assez de collisions) et jusqu'à 200 000 tirages par point, ajustés pour viser environ 400 collisions.
+
+![Rapport selon la durée de propagation](figures/ratio_vs_duree.png)
+
+| Durée | Rapport, distance de manque 0 m | Rapport, distance de manque 2000 m |
+|-------|---------------------------------|------------------------------------|
+| 3 h   | 0,95 ± 0,05                     | 1,05 ± 0,05                        |
+| 6 h   | 1,10 ± 0,05                     | 0,89 ± 0,05                        |
+| 12 h  | 0,92 ± 0,05                     | 1,15 ± 0,25                        |
+| 24 h  | 0,93 ± 0,05                     | 1,01 ± 0,11                        |
+
+Dernier cas : le débris croise l'orbite du satellite s km **devant** sa position prévue, c'est-à-dire dans la partie courbée de la banane (24 h, 40 000 tirages). L'instant de plus proche approche est recalculé (t* = −(r·v)/|v|²).
+
+| s      | Pc Foster | Pc Monte Carlo        | Collisions comptées | Rapport     |
+|--------|-----------|-----------------------|---------------------|-------------|
+| 0 km   | 1,56e-3   | (1,72 ± 0,21) × 10⁻³  | 69                  | 1,11 ± 0,13 |
+| 250 km | 1,03e-3   | (1,20 ± 0,17) × 10⁻³  | 48                  | 1,17 ± 0,17 |
+| 500 km | 2,97e-4   | (2,0 ± 0,7) × 10⁻⁴    | 8                   | 0,67 ± 0,24 |
+| 750 km | 4,2e-5    | (2,5 ± 2,5) × 10⁻⁵    | 1                   | 0,60 ± 0,60 |
+
+**Conclusions**
+
+- Malgré une banane très marquée, Foster avec covariance linéarisée reste à environ 10 à 15 % du Monte Carlo jusqu'à 24 h, pour une rencontre centrée comme dans les queues.
+- La Pc ne dépend que de la densité de probabilité dans un petit disque de rayon R. À cette échelle, et parce que Foster linéarise au vrai TCA (l'ellipse y est inclinée le long de l'orbite), l'approximation linéaire reste bonne.
+- Quand le débris passe loin dans la banane (500 km et plus), trop peu de collisions sont comptées pour conclure. Avec des Pc faibles, il faut comparer les méthodes par leur **rapport**, et non par leur différence, et vérifier le nombre de collisions comptées.
+- Un premier écart net (rapport d'environ 0,4, avec peu de collisions) a été observé vers 96 h de propagation.
+
+**Limites** : une seule géométrie (orbites circulaires croisées à 90°) et un seul niveau d'incertitude. Exprimer l'incertitude en éléments orbitaux, où elle reste gaussienne plus longtemps (Junkins et al., 1996), serait une suite naturelle.
+
 ## Installation
 
 Testé sous Windows avec Python 3.14.
@@ -87,6 +128,7 @@ pytest
 
 Le notebook [notebooks/pc_validation.ipynb](notebooks/pc_validation.ipynb) reproduit les résultats et les figures ci-dessus.
 Le notebook [notebooks/02_incertitude_vitesse.ipynb](notebooks/02_incertitude_vitesse.ipynb) reproduit l'étude sur l'incertitude des vitesses.
+Le notebook [notebooks/03_propagation_banane.ipynb](notebooks/03_propagation_banane.ipynb) reproduit l'étude sur l'incertitude propagée (calculs longs : environ 1 h avec 200 000 tirages).
 
 Exemple d'appel, depuis le dossier `src` (unités : m, m/s, m²) :
 
@@ -105,12 +147,13 @@ print(pc_foster(r1, v1, C, r2, v2, C, hard_body_radius=10.0))            # envir
 
 ```
 src/pc/
-    encounter.py    plan de rencontre et projection des covariances
-    foster.py       intégration de la gaussienne sur le disque
-    montecarlo.py   estimations Monte Carlo 2D, 3D et 6D (vitesses incertaines)
+    encounter.py    plan de rencontre, projection des covariances, instant de plus proche approche
+    foster.py       intégration de la gaussienne sur le disque, version avec covariance propagée
+    montecarlo.py   estimations Monte Carlo 2D, 3D, 6D et propagée
+    propagation.py  dynamique orbitale (gravité + J2), Runge-Kutta 4, matrice de transition Φ
 tests/              tests unitaires (pytest)
 notebooks/          validation et figures
-figures/            figures générées par le notebook
+figures/            figures générées par les notebooks
 ```
 
 ## Références
@@ -120,3 +163,4 @@ figures/            figures générées par le notebook
 - M. S. Balch, R. Martin et S. Ferson, « Satellite conjunction analysis and the false confidence theorem », *Proceedings of the Royal Society A*, vol. 475, 2019.
 - V. T. Coppola, « Including Velocity Uncertainty in the Probability of Collision Between Space Objects », AAS 12-247, 2012.
 - V. T. Coppola, « Evaluating the Short Encounter Assumption of the Probability of Collision Formula », AAS 12-248, 2012.
+- J. L. Junkins, M. R. Akella et K. T. Alfriend, « Non-Gaussian error propagation in orbital mechanics », *Journal of the Astronautical Sciences*, vol. 44, n° 4, 1996.
