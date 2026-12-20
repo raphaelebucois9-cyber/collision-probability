@@ -40,6 +40,22 @@ def time_to_closest_approach(r1, v1, r2, v2):
     v_rel = np.asarray(v2, float) - np.asarray(v1, float)    # (3,)
     return -np.dot(r_rel, v_rel) / np.dot(v_rel, v_rel)  #t* = -(r_rel . v_rel) / |v_rel|^2.
 
+def encounter_duration(r1, v1, C1, r2, v2, C2, k=6.0):
+    """Durée (s) de la rencontre : temps pour traverser le nuage d'incertitude.
+
+    On mesure l'incertitude combinée le long de la vitesse relative (sigma_z), puis
+    on compte le temps pour parcourir ±k sigma_z à la vitesse relative :
+        duree = 2 k sigma_z / |v_rel|
+    Foster (mouvement rectiligne) n'est valable que si cette durée est petite
+    devant la période orbitale.
+    r1, v1, r2, v2 : états au TCA, (3,) chacun ; C1, C2 : covariances de position, (3, 3).
+    """
+    v_rel = np.asarray(v2, float) - np.asarray(v1, float)          # (3,)
+    z = v_rel / np.linalg.norm(v_rel)                              # direction de v_rel, (3,)
+    C_comb = np.asarray(C1, float) + np.asarray(C2, float)         # covariance combinée, (3, 3)
+    sigma_z = np.sqrt(z @ C_comb @ z)                              # écart-type le long de v_rel (m)
+    return 2.0 * k * sigma_z / np.linalg.norm(v_rel)
+
 
 def project_to_encounter_plane(r1, v1, C1, r2, v2, C2):
     """Distance de manque 2D et covariance combinée 2x2 dans le plan de rencontre."""

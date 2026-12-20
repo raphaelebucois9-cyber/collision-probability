@@ -108,6 +108,34 @@ Dernier cas : le débris croise l'orbite du satellite s km **devant** sa positio
 
 **Limites** : une seule géométrie (orbites circulaires croisées à 90°) et un seul niveau d'incertitude. Exprimer l'incertitude en éléments orbitaux, où elle reste gaussienne plus longtemps (Junkins et al., 1996), serait une suite naturelle.
 
+## Rencontres lentes (hypothèse H1)
+
+Foster suppose un mouvement relatif **rectiligne** pendant la rencontre. Cela tient quand les objets se croisent à plusieurs km/s, mais pas quand la vitesse relative est de quelques dixièmes de m/s (objets co-localisés) : la trajectoire relative se courbe, et la durée de la rencontre n'est plus négligeable devant la période orbitale.
+
+**Critère.** La durée de la rencontre est Δτ = 2kσ_z / |v_rel| (k = 6), où σ_z est l'écart-type de la position relative le long de v_rel. Rapportée à la période T, Δτ/T mesure l'angle dont les orbites tournent pendant la rencontre.
+
+**Expérience** (`notebooks/04_rencontres_lentes.ipynb`). Pour 10 vitesses relatives de 7000 à 0,0075 m/s, avec σ_position = 100 m, σ_vitesse = 1 cm/s, un rayon de 50 m et 20 000 tirages, on compare à Foster :
+- le Monte Carlo 6D (droite, vitesses incertaines) : isole l'effet de H3 ;
+- le Monte Carlo propagé (Newton + J2, fenêtre ±min(Δτ/2, T)) : vraie courbure.
+
+![Rapport Monte Carlo / Foster selon Δτ/T](figures/slow_encounter_ratio.png)
+
+| v_rel (m/s) | Δτ/T | MC 6D / Foster | MC propagé / Foster |
+|---|---|---|---|
+| 7000 | 4e-5 | 0,99 | 1,00 ± 0,03 |
+| 71 | 4e-3 | 0,97 | 1,07 ± 0,03 |
+| 0,73 | 0,40 | 0,96 | 1,05 ± 0,03 |
+| 0,16 | 1,8 | 0,97 | 1,19 ± 0,03 |
+| 0,035 | 8,4 | 1,04 | 2,11 ± 0,04 |
+| 0,0075 | 39 | 1,13 | 2,36 ± 0,05 |
+
+**Conclusions**
+- Le rapport franchit 1,10 vers **Δτ/T ≈ 0,7** (interpolation entre 0,4 et 1,8). Au-delà, Foster sous-estime la Pc, d'un facteur 2 à 2,4 pour les rencontres les plus lentes.
+- Le Monte Carlo 6D reste proche de 1 : l'écart vient de la courbure de la trajectoire (H1), et non de l'incertitude sur les vitesses (H3).
+- Un petit excès constant (≈ 1,06) apparaît dès les rencontres rapides : il dépasse le bruit statistique, et je ne l'ai pas expliqué.
+
+**Limites** : le seuil de 10 % est un choix, avec seulement deux points entre 0,4 et 2 ; le rayon de 50 m est choisi pour avoir assez de collisions comptées, il est plus grand que le rayon réel de deux objets ; la fenêtre est plafonnée à ±1 orbite, donc pour les rencontres les plus lentes la Pc est cumulée sur cette fenêtre ; une seule géométrie.
+
 ## Installation
 
 Testé sous Windows avec Python 3.14.
@@ -128,6 +156,7 @@ pytest
 
 Le notebook [notebooks/pc_validation.ipynb](notebooks/pc_validation.ipynb) reproduit les résultats et les figures ci-dessus.
 Le notebook [notebooks/02_incertitude_vitesse.ipynb](notebooks/02_incertitude_vitesse.ipynb) reproduit l'étude sur l'incertitude des vitesses.
+Le notebook [notebooks/04_rencontres_lentes.ipynb](notebooks/04_rencontres_lentes.ipynb) reproduit l'étude sur les rencontres lentes (environ 5 min).
 Le notebook [notebooks/03_propagation_banane.ipynb](notebooks/03_propagation_banane.ipynb) reproduit l'étude sur l'incertitude propagée (calculs longs : environ 1 h avec 200 000 tirages).
 
 Exemple d'appel, depuis le dossier `src` (unités : m, m/s, m²) :
@@ -147,7 +176,7 @@ print(pc_foster(r1, v1, C, r2, v2, C, hard_body_radius=10.0))            # envir
 
 ```
 src/pc/
-    encounter.py    plan de rencontre, projection des covariances, instant de plus proche approche
+    encounter.py    plan de rencontre, projection des covariances, instant de plus proche approche, durée de rencontre
     foster.py       intégration de la gaussienne sur le disque, version avec covariance propagée
     montecarlo.py   estimations Monte Carlo 2D, 3D, 6D et propagée
     propagation.py  dynamique orbitale (gravité + J2), Runge-Kutta 4, matrice de transition Φ

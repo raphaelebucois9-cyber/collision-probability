@@ -1,5 +1,5 @@
 import numpy as np
-from pc.encounter import encounter_frame, project_to_encounter_plane, time_to_closest_approach
+from pc.encounter import (encounter_duration, encounter_frame, project_to_encounter_plane,time_to_closest_approach)
 
 r1 = np.array([7000e3, 0.0, 0.0])
 v1 = np.array([0.0, 7.5e3, 0.0])
@@ -45,3 +45,16 @@ def test_time_to_closest_approach():
     # Si r_rel est perpendiculaire à v_rel, on est déjà au TCA : t* = 0
     r2_tca = r1 + np.array([100.0, 0.0, 0.0])         # écart radial, perpendiculaire à v2 - v1
     assert np.isclose(time_to_closest_approach(r1, v1, r2_tca, v2), 0.0)
+
+
+def test_encounter_duration():
+    # σ = 50 m par axe pour chaque objet : σ combiné le long de v_rel = 50·√2 ≈ 70,7 m.
+    # v_rel = 10 m/s, k = 6 : durée = 2·6·70,7 / 10 ≈ 84,9 s.
+    C = np.diag([50.0**2] * 3)                                  # (3, 3)
+    d = encounter_duration(np.zeros(3), np.zeros(3), C,
+                           np.array([100.0, 0.0, 0.0]), np.array([0.0, 10.0, 0.0]), C)
+    assert np.isclose(d, 2 * 6 * 50 * np.sqrt(2) / 10)
+    # 1000 fois plus rapide : rencontre 1000 fois plus courte
+    d_fast = encounter_duration(np.zeros(3), np.zeros(3), C,
+                                np.array([100.0, 0.0, 0.0]), np.array([0.0, 1.0e4, 0.0]), C)
+    assert np.isclose(d / d_fast, 1000.0)
