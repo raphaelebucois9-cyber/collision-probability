@@ -136,6 +136,24 @@ Foster suppose un mouvement relatif **rectiligne** pendant la rencontre. Cela ti
 
 **Limites** : le seuil de 10 % est un choix, avec seulement deux points entre 0,4 et 2 ; le rayon de 50 m est choisi pour avoir assez de collisions comptées, il est plus grand que le rayon réel de deux objets ; la fenêtre est plafonnée à ±1 orbite, donc pour les rencontres les plus lentes la Pc est cumulée sur cette fenêtre ; une seule géométrie.
 
+## Forme des corps (hypothèse H4)
+
+Foster remplace chaque objet par une sphère, donc, dans le plan de rencontre, par un disque de rayon R. **La sphère reste le choix par défaut** quand les dimensions ne sont pas connues : avec la sphère circonscrite (demi-diagonale), la Pc obtenue est un majorant. Cette étude chiffre ce que coûte ce choix pour un corps allongé.
+
+**Modèle.** Chaque objet est un parallélépipède orienté. Dans le plan de rencontre, la collision a lieu quand la position relative tombe dans la somme de Minkowski des deux silhouettes projetées. On intègre la même gaussienne sur ce polygone au lieu du disque (`pc_foster_polygon`).
+
+**Expérience** (`notebooks/05_forme_des_corps.ipynb`). Satellite de 2 × 2 × 12 m, débris cubique de 1 m, σ = 20 m. On incline l'axe long de 0° à 90° par rapport à la direction de la vitesse relative, et on compare la Pc de la sphère circonscrite (R = 7,0 m) à la Pc exacte du polygone.
+
+![Surestimation de la sphère circonscrite](figures/shape_orientation.png)
+
+**Conclusions**
+- La sphère circonscrite surestime la Pc d'un facteur **3,9 (satellite de côté, le meilleur cas) à 17 (satellite vu de bout)**, jusqu'à 19 à 3σ.
+- Le rapport dépend peu de la distance de manque (0, 1σ et 3σ donnent des courbes quasi confondues) : quand σ est grand devant le corps, la Pc est proportionnelle à l'aire de l'ombre, et le rapport est à peu près aire de la sphère / aire de l'ombre.
+- Si les dimensions sont connues, le polygone donne la Pc exacte pour une orientation donnée.
+- Un disque de même aire n'est pas un substitut sûr : il est correct à 1 % quand σ est grand devant le corps, mais il sous-estime en queue de distribution (jusqu'à 11 % à 3σ).
+
+**Limites** : formes convexes uniquement (parallélépipèdes) ; l'orientation est supposée connue, ce qui n'est pas le cas en pratique (une suite naturelle serait de prendre le maximum sur les orientations) ; une seule valeur de σ et un seul satellite.
+
 ## Installation
 
 Testé sous Windows avec Python 3.14.
@@ -157,6 +175,7 @@ pytest
 Le notebook [notebooks/pc_validation.ipynb](notebooks/pc_validation.ipynb) reproduit les résultats et les figures ci-dessus.
 Le notebook [notebooks/02_incertitude_vitesse.ipynb](notebooks/02_incertitude_vitesse.ipynb) reproduit l'étude sur l'incertitude des vitesses.
 Le notebook [notebooks/04_rencontres_lentes.ipynb](notebooks/04_rencontres_lentes.ipynb) reproduit l'étude sur les rencontres lentes (environ 5 min).
+Le notebook [notebooks/05_forme_des_corps.ipynb](notebooks/05_forme_des_corps.ipynb) reproduit l'étude sur la forme des corps (quelques secondes).
 Le notebook [notebooks/03_propagation_banane.ipynb](notebooks/03_propagation_banane.ipynb) reproduit l'étude sur l'incertitude propagée (calculs longs : environ 1 h avec 200 000 tirages).
 
 Exemple d'appel, depuis le dossier `src` (unités : m, m/s, m²) :
@@ -177,8 +196,9 @@ print(pc_foster(r1, v1, C, r2, v2, C, hard_body_radius=10.0))            # envir
 ```
 src/pc/
     encounter.py    plan de rencontre, projection des covariances, instant de plus proche approche, durée de rencontre
-    foster.py       intégration de la gaussienne sur le disque, version avec covariance propagée
+    foster.py       intégration de la gaussienne sur le disque ou sur un polygone, version avec covariance propagée
     montecarlo.py   estimations Monte Carlo 2D, 3D, 6D et propagée
+    shapes.py       silhouettes de parallélépipèdes, somme de Minkowski (corps non sphériques)
     propagation.py  dynamique orbitale (gravité + J2), Runge-Kutta 4, matrice de transition Φ
 tests/              tests unitaires (pytest)
 notebooks/          validation et figures

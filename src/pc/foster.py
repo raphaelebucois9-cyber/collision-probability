@@ -57,3 +57,30 @@ def pc_foster_linearized(x1, P1, x2, P2, duration, hard_body_radius, dt=10.0, us
     # Foster utilise positions (3,), vitesses (3,) et le bloc position de la covariance (3, 3)
     return pc_foster(x1_tca[:3], x1_tca[3:], P1_tca[:3, :3],
                      x2_tca[:3], x2_tca[3:], P2_tca[:3, :3], hard_body_radius)
+
+
+def pc_foster_polygon(miss_2d, cov_2d, polygon, n_grid=600):
+    """Pc de Foster avec un corps convexe au lieu d'un disque (somme de Riemann).
+
+    miss_2d : (2,)   cov_2d : (2, 2)
+    polygon : sommets du polygone convexe, anti-horaire, (m, 2), centré sur l'objet 1
+    n_grid  : points par côté de la grille
+    """
+    lo, hi = polygon.min(axis=0), polygon.max(axis=0)            # boîte englobante, (2,)
+    gx = np.linspace(lo[0], hi[0], n_grid)                       # (n_grid,)
+    gy = np.linspace(lo[1], hi[1], n_grid)                       # (n_grid,)
+    X, Y = np.meshgrid(gx, gy)                                   # (n_grid, n_grid)
+    pts = np.stack([X.ravel(), Y.ravel()], axis=1)               # (n_grid², 2)
+
+    # point dans un polygone convexe anti-horaire : à gauche de chaque arête
+    edges = np.roll(polygon, -1, axis=0) - polygon               # (m, 2)
+    rel = pts[:, None, :] - polygon[None, :, :]                  # (n_grid², m, 2)
+    cross = edges[None, :, 0] * rel[:, :, 1] - edges[None, :, 1] * rel[:, :, 0]   # (n_grid², m)
+    inside = np.all(cross >= 0, axis=1)                          # (n_grid²,)
+
+    d = pts[inside] - np.asarray(miss_2d, float)                 # (k, 2)
+    inv = np.linalg.inv(cov_2d)                                  # (2, 2)
+    expo = np.einsum("ki,ij,kj->k", d, inv, d)                   # Mahalanobis², (k,)
+    pdf = np.exp(-0.5 * expo) / (2 * np.pi * np.sqrt(np.linalg.det(cov_2d)))   # (k,)
+    cell = (gx[1] - gx[0]) * (gy[1] - gy[0])                     # aire d'une maille, m²
+    return float(np.sum(pdf) * cell)
