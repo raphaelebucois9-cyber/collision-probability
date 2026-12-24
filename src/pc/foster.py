@@ -84,3 +84,72 @@ def pc_foster_polygon(miss_2d, cov_2d, polygon, n_grid=600):
     pdf = np.exp(-0.5 * expo) / (2 * np.pi * np.sqrt(np.linalg.det(cov_2d)))   # (k,)
     cell = (gx[1] - gx[0]) * (gy[1] - gy[0])                     # aire d'une maille, m²
     return float(np.sum(pdf) * cell)
+
+
+# ---------------------------------------------------------------------------
+# Relâchement de H3 : Foster moyenné sur l'incertitude de vitesse
+# ---------------------------------------------------------------------------
+
+def _pc_disc_batch(miss_2d, cov_2d, hard_body_radius, n_r=30, n_theta=60):
+    """Intégrale de la gaussienne 2D sur le disque, pour M cas à la fois.
+
+    Même calcul que pc_foster_2d, mais vectorisé : quadrature de Gauss-Legendre
+    en rayon et pas régulier en angle (précision ~1e-6 en relatif).
+    miss_2d : (M, 2)   cov_2d : (M, 2, 2)   retour : (M,)
+    """
+    R = hard_body_radius
+    g, w = np.polynomial.legendre.leggauss(n_r)                  # noeuds et poids sur [-1, 1], (n_r,)
+    rho = (g + 1) * R / 2                                        # rayons dans [0, R], (n_r,)
+    w_rho = w * R / 2 * rho                                      # poids radiaux (jacobien rho dr), (n_r,)
+    theta = np.linspace(0, 2 * np.pi, n_theta, endpoint=False)   # (n_theta,)
+    px = (rho[:, None] * np.cos(theta)).ravel()                  # points du disque, (n_r*n_theta,)
+    py = (rho[:, None] * np.sin(theta)).ravel()
+    wq = np.repeat(w_rho, n_theta) * (2 * np.pi / n_theta)       # poids de quadrature, (n_r*n_theta,)
+
+    a, b, c = cov_2d[:, 0, 0], cov_2d[:, 0, 1], cov_2d[:, 1, 1]  # (M,) chacun
+    det = a * c - b * b                                          # déterminant, (M,)
+    dx = px[None, :] - miss_2d[:, :1]                            # (M, n_r*n_theta)
+    dy = py[None, :] - miss_2d[:, 1:]
+    maha = (c[:, None] * dx**2 - 2 * b[:, None] * dx * dy + a[:, None] * dy**2) / det[:, None]
+    pdf = np.exp(-0.5 * maha) / (2 * np.pi * np.sqrt(det))[:, None]
+    return pdf @ wq                                              # (M,)
+
+
+def pc_foster_velocity_averaged(r1, v1, P1, r2, v2, P2, hard_body_radius,
+                                n=20_000, seed=None):
+    """Pc avec incertitude de vitesse : moyenne de Foster sur les vitesses possibles.
+
+    Idée : si on connaissait la vraie vitesse relative v, la Pc serait exactement
+    celle de Foster avec ce v (mouvement rectiligne, positions gaussiennes).
+    On tire donc n vitesses relatives possibles et on moyenne les Pc de Foster :
+        Pc = E_v[ Pc_Foster(v) ]
+    Même résultat que pc_montecarlo_6d (positions et vitesses non corrélées),
+    mais avec beaucoup moins de bruit, car on intègre la position exactement.
+
+    r1, v1, r2, v2 : (3,) positions (m) et vitesses (m/s) au TCA nominal
+    P1, P2         : (6, 6) covariances d'état ; seuls les blocs position (3, 3)
+                     et vitesse (3, 3) sont utilisés (corrélations croisées ignorées)
+    retour         : (Pc moyenne, erreur standard de la moyenne)
+    """
+    rng = np.random.default_rng(seed)
+    r_rel = np.asarray(r2, float) - np.asarray(r1, float)                      # (3,)
+    C_pos = P1[:3, :3] + P2[:3, :3]                                            # covariance de position relative, (3, 3)
+    C_vel = P1[3:, 3:] + P2[3:, 3:]                                            # covariance de vitesse relative, (3, 3)
+    v_mean = np.asarray(v2, float) - np.asarray(v1, float)                     # (3,)
+    v_rel = rng.multivariate_normal(v_mean, C_vel, size=n)                     # n vitesses relatives possibles, (n, 3)
+
+    # repère de rencontre de chaque tirage (mêmes conventions que encounter_frame)
+    z = v_rel / np.linalg.norm(v_rel, axis=1, keepdims=True)                   # (n, 3)
+    r_perp = r_rel[None, :] - (z @ r_rel)[:, None] * z                         # (n, 3)
+    norm_perp = np.linalg.norm(r_perp, axis=1, keepdims=True)                  # (n, 1)
+    ref = np.where(np.abs(z[:, :1]) < 0.9, [[1.0, 0.0, 0.0]], [[0.0, 1.0, 0.0]])   # secours si manque nul, (n, 3)
+    ref = ref - np.sum(ref * z, axis=1, keepdims=True) * z
+    x = np.where(norm_perp > 1e-6, r_perp / np.maximum(norm_perp, 1e-300),
+                 ref / np.linalg.norm(ref, axis=1, keepdims=True))             # (n, 3)
+    y = np.cross(z, x)                                                         # (n, 3)
+    proj = np.stack([x, y], axis=1)                                            # projection 3D -> plan, (n, 2, 3)
+
+    miss_2d = proj @ r_rel                                                     # (n, 2)
+    cov_2d = proj @ C_pos @ proj.transpose(0, 2, 1)                            # (n, 2, 2)
+    pcs = _pc_disc_batch(miss_2d, cov_2d, hard_body_radius)                    # Pc de Foster de chaque tirage, (n,)
+    return float(pcs.mean()), float(pcs.std() / np.sqrt(n))

@@ -33,3 +33,42 @@ def test_full_pipeline_runs():
     C = np.diag([100.0**2, 300.0**2, 100.0**2])
     pc = pc_foster(r1, v1, C, r2, v2, C, hard_body_radius=10.0)
     assert 0.0 < pc < 1.0
+
+# --- relâchement de H3 : Foster moyenné sur l'incertitude de vitesse ---
+from pc.foster import pc_foster_velocity_averaged
+from pc.montecarlo import pc_montecarlo_6d
+
+
+def _cov6(sigma_pos, sigma_vel):
+    """Covariance d'état (6, 6) diagonale."""
+    return np.diag(np.r_[np.square(sigma_pos), np.square(sigma_vel)])
+
+
+def test_velocity_averaged_equals_foster_without_velocity_error():
+    # σv quasi nul : on doit retrouver exactement Foster
+    r1, v1 = np.zeros(3), np.zeros(3)
+    r2, v2 = np.array([150.0, 0.0, 0.0]), np.array([0.0, 0.0, 10.0])
+    P = _cov6([100.0, 300.0, 100.0], [1e-9] * 3)
+    pc_f = pc_foster(r1, v1, P[:3, :3], r2, v2, P[:3, :3], 60.0)
+    pc_a, _ = pc_foster_velocity_averaged(r1, v1, P, r2, v2, P, 60.0, n=200, seed=0)
+    assert np.isclose(pc_a, pc_f, rtol=1e-5)
+
+
+def test_velocity_averaged_matches_monte_carlo_6d():
+    # rencontre lente avec σv / v_rel = 0,3 : les deux méthodes doivent coïncider
+    r1, v1 = np.zeros(3), np.zeros(3)
+    r2, v2 = np.array([212.0, 0.0, 0.0]), np.array([0.0, 0.0, 10.0])
+    P = _cov6([100.0] * 3, [3.0] * 3)
+    pc_a, se_a = pc_foster_velocity_averaged(r1, v1, P, r2, v2, P, 60.0, n=20_000, seed=1)
+    pc_m, se_m = pc_montecarlo_6d(r1, v1, P, r2, v2, P, 60.0, n=400_000, seed=2)
+    assert abs(pc_a - pc_m) < 4 * np.hypot(se_a, se_m)
+
+
+def test_velocity_error_along_v_rel_has_no_effect():
+    # une erreur de vitesse le long de v_rel ne change pas la direction : Pc inchangée
+    r1, v1 = np.zeros(3), np.zeros(3)
+    r2, v2 = np.array([150.0, 0.0, 0.0]), np.array([0.0, 0.0, 10.0])
+    P = _cov6([100.0] * 3, [1e-9, 1e-9, 2.0])
+    pc_f = pc_foster(r1, v1, P[:3, :3], r2, v2, P[:3, :3], 60.0)
+    pc_a, _ = pc_foster_velocity_averaged(r1, v1, P, r2, v2, P, 60.0, n=2000, seed=0)
+    assert np.isclose(pc_a, pc_f, rtol=1e-4)
